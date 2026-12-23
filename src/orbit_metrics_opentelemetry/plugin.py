@@ -151,13 +151,15 @@ class OpenTelemetryMetricsPlugin(Plugin):
     async def _export_metrics_action(self, _: Mapping[str, object]) -> ControlResult:
         """Export one current snapshot and return only its sanitized outcome."""
         if self._closing:
-            return ControlResult("Metric exporter is shutting down.", succeeded=False)
+            return ControlResult(summary="Metric exporter is shutting down.", succeeded=False)
         await self._export_once()
         succeeded = self._last_export_succeeded is True
         return ControlResult(
-            "Current metrics were exported."
-            if succeeded
-            else "Metric exporter did not accept the current snapshot.",
+            summary=(
+                "Current metrics were exported."
+                if succeeded
+                else "Metric exporter did not accept the current snapshot."
+            ),
             succeeded=succeeded,
         )
 
