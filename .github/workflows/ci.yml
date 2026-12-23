@@ -34,6 +34,7 @@ jobs:
       - name: Install capability dependencies, adapter, and quality tools
         run: |
           python -m pip install --upgrade pip
+          python -m pip install 'setuptools>=84.1,<85'
           python -m pip install -e ./orbit-core -e ./orbit-metrics
           python -m pip install -e '.[dev]' build
       - run: python -m pytest -q --cov=orbit_metrics_opentelemetry --cov-report=term-missing --cov-report=xml:coverage.xml
