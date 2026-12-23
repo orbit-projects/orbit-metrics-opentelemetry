@@ -6,6 +6,7 @@ Core does not install global providers or select a vendor endpoint.
 
 **Status:** unpublished v0.1.0-alpha review candidate. Local tests use in-memory data and a fake
 exporter. Collector connectivity and hosted CI are separate release gates.
+The package supports Python 3.11 through 3.14; review the [changelog](CHANGELOG.md) when upgrading.
 
 ## Install
 
