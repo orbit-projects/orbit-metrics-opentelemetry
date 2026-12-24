@@ -11,7 +11,8 @@ The package supports Python 3.11 through 3.14; review the [changelog](CHANGELOG.
 ## Install
 
 ```bash
-python -m pip install 'orbit-metrics-opentelemetry[otlp-http]'
+# Run from the Orbit workspace root after checking out these sibling repositories.
+python -m pip install -e ./orbit-core -e ./orbit-metrics -e './orbit-metrics-opentelemetry[otlp-http]'
 ```
 
 Choose `[otlp-grpc]` for the gRPC exporter. Construct an exporter with its SDK options, then pass it
