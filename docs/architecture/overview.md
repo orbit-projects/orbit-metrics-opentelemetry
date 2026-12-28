@@ -10,7 +10,8 @@ observation occurs inside valid Orbit trace context. The exporter maps those IDs
 exemplars. IDs are never copied into metric attributes. This retains useful trace correlation
 without increasing series cardinality.
 
-One periodic task performs sequential snapshot and export, so the plugin cannot create an
-unbounded number of concurrent export tasks. Snapshot count, interval, and exporter timeout are
-bounded. The injected exporter owns its transport and any retry behavior. No global
+One periodic task performs sequential snapshot and export. Manual export actions use the same
+lock, and cancellation waits for an active blocking SDK call to finish before another export or
+shutdown can use the exporter. Snapshot count, interval, and exporter timeout are bounded. The
+injected exporter owns its transport and any retry behavior. No global
 `MeterProvider` is installed.
