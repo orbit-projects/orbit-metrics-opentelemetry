@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Mapping
@@ -139,10 +140,8 @@ class OpenTelemetryMetricsPlugin(Plugin):
                 except asyncio.CancelledError:
                     # Cancelling to_thread's await does not stop its worker thread. Keep the
                     # exporter lock until that call has really returned, then propagate cancel.
-                    try:
+                    with contextlib.suppress(Exception):
                         await worker
-                    except Exception:
-                        pass
                     raise
                 if result is not MetricExportResult.SUCCESS:
                     self._last_export_succeeded = False
