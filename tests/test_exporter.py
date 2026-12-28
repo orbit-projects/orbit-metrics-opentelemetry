@@ -13,6 +13,9 @@
 # limitations under the License.
 """Exercise Core snapshot conversion and exporter lifecycle behavior."""
 
+import asyncio
+import threading
+
 import pytest
 from opentelemetry.sdk.metrics.export import MetricExporter, MetricExportResult
 from orbit.diagnostics import MetricExemplar, MetricSnapshot
@@ -104,6 +107,47 @@ async def test_plugin_exports_and_shuts_down_idempotently() -> None:
     assert plugin.last_export_succeeded is True
     assert exporter.shutdown_count == 1
     assert len(exporter.items) >= 1
+
+
+async def test_cancelled_export_waits_for_worker_before_next_export() -> None:
+    release = threading.Event()
+    worker_started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    class BlockingExporter(_MemoryExporter):
+        def export(self, metrics_data, timeout_millis=10_000, **kwargs):
+            self.items.append(metrics_data)
+            if len(self.items) == 1:
+                loop.call_soon_threadsafe(worker_started.set)
+                release.wait()
+            return MetricExportResult.SUCCESS
+
+    exporter = BlockingExporter()
+    plugin = OpenTelemetryMetricsPlugin(
+        OpenTelemetryMetricsConfig(service_name="orbit-test"), exporter=exporter
+    )
+    from orbit import Application, ApplicationConfig
+
+    plugin.setup(Application(ApplicationConfig(name="metrics-test")))
+    first = asyncio.create_task(plugin._export_once())
+    await worker_started.wait()
+    first.cancel()
+    second_started = asyncio.Event()
+
+    async def export_again() -> None:
+        second_started.set()
+        await plugin._export_once()
+
+    second = asyncio.create_task(export_again())
+    await second_started.wait()
+
+    assert len(exporter.items) == 1
+    assert not first.done()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await second
+    assert len(exporter.items) == 2
 
 
 def test_conversion_rejects_non_monotonic_time_and_invalid_histogram() -> None:

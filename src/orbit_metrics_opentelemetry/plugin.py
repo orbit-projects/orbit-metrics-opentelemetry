@@ -56,6 +56,7 @@ class OpenTelemetryMetricsPlugin(Plugin):
         self._exporter = exporter
         self._application: Application | None = None
         self._stop = asyncio.Event()
+        self._export_lock = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self._shutdown_task: asyncio.Task[None] | None = None
         self._started_at = time.time_ns()
@@ -106,53 +107,69 @@ class OpenTelemetryMetricsPlugin(Plugin):
                 )
             except TimeoutError:
                 await self._export_once()
-        await self._export_once()
+        await self._export_once(allow_closing=True)
 
-    async def _export_once(self) -> None:
-        """Take and convert one current snapshot, then call the blocking exporter off-loop."""
-        application = self._application
-        if application is None:
-            self._last_export_succeeded = False
-            return
-        try:
-            application.diagnostics.update_runtime(application)
-            snapshots = application.diagnostics.metrics.snapshots()
-            data = snapshots_to_metrics_data(
-                snapshots,
-                service_name=self.config.service_name,
-                start_time_unix_nano=self._started_at,
-                max_snapshots=self.config.max_snapshots,
-            )
-            async with asyncio.timeout(self.config.export_timeout_millis / 1_000):
-                result = await asyncio.to_thread(
-                    self._exporter.export,
-                    data,
-                    timeout_millis=self.config.export_timeout_millis,
-                )
-            if result is not MetricExportResult.SUCCESS:
-                self._last_export_succeeded = False
-                _LOG.warning("OpenTelemetry metric exporter returned a failed status.")
+    async def _export_once(self, *, allow_closing: bool = False) -> None:
+        """Serialize snapshot export and wait for its blocking SDK call to finish."""
+        async with self._export_lock:
+            if self._closing and not allow_closing:
                 return
-        except asyncio.CancelledError:
-            raise
-        except TimeoutError:
-            self._last_export_succeeded = False
-            _LOG.warning("OpenTelemetry metric export timed out.")
-        except ValueError:
-            self._last_export_succeeded = False
-            _LOG.warning("OpenTelemetry metric snapshot could not be converted.")
-        except Exception:
-            self._last_export_succeeded = False
-            # Never emit exporter exception text; it may contain labels, endpoints or payloads.
-            _LOG.warning("OpenTelemetry metric export failed.")
-        else:
-            self._last_export_succeeded = True
+            application = self._application
+            if application is None:
+                self._last_export_succeeded = False
+                return
+            try:
+                application.diagnostics.update_runtime(application)
+                snapshots = application.diagnostics.metrics.snapshots()
+                data = snapshots_to_metrics_data(
+                    snapshots,
+                    service_name=self.config.service_name,
+                    start_time_unix_nano=self._started_at,
+                    max_snapshots=self.config.max_snapshots,
+                )
+                worker = asyncio.create_task(
+                    asyncio.to_thread(
+                        self._exporter.export,
+                        data,
+                        timeout_millis=self.config.export_timeout_millis,
+                    )
+                )
+                try:
+                    result = await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    # Cancelling to_thread's await does not stop its worker thread. Keep the
+                    # exporter lock until that call has really returned, then propagate cancel.
+                    try:
+                        await worker
+                    except Exception:
+                        pass
+                    raise
+                if result is not MetricExportResult.SUCCESS:
+                    self._last_export_succeeded = False
+                    _LOG.warning("OpenTelemetry metric exporter returned a failed status.")
+                    return
+            except asyncio.CancelledError:
+                raise
+            except TimeoutError:
+                self._last_export_succeeded = False
+                _LOG.warning("OpenTelemetry metric export timed out.")
+            except ValueError:
+                self._last_export_succeeded = False
+                _LOG.warning("OpenTelemetry metric snapshot could not be converted.")
+            except Exception:
+                self._last_export_succeeded = False
+                # Never emit exporter exception text; it may contain labels, endpoints or payloads.
+                _LOG.warning("OpenTelemetry metric export failed.")
+            else:
+                self._last_export_succeeded = True
 
     async def _export_metrics_action(self, _: Mapping[str, object]) -> ControlResult:
         """Export one current snapshot and return only its sanitized outcome."""
         if self._closing:
             return ControlResult(summary="Metric exporter is shutting down.", succeeded=False)
         await self._export_once()
+        if self._closing:
+            return ControlResult(summary="Metric exporter is shutting down.", succeeded=False)
         succeeded = self._last_export_succeeded is True
         return ControlResult(
             summary=(
@@ -182,21 +199,22 @@ class OpenTelemetryMetricsPlugin(Plugin):
             await self._task
         flush_error: Exception | None = None
         flushed = False
-        try:
-            flushed = await asyncio.to_thread(
-                self._exporter.force_flush,
-                timeout_millis=self.config.export_timeout_millis,
-            )
-        except Exception as exc:
-            flush_error = exc
-        try:
-            await asyncio.to_thread(
-                self._exporter.shutdown,
-                timeout_millis=self.config.export_timeout_millis,
-            )
-        except Exception as exc:
-            if flush_error is None:
+        async with self._export_lock:
+            try:
+                flushed = await asyncio.to_thread(
+                    self._exporter.force_flush,
+                    timeout_millis=self.config.export_timeout_millis,
+                )
+            except Exception as exc:
                 flush_error = exc
+            try:
+                await asyncio.to_thread(
+                    self._exporter.shutdown,
+                    timeout_millis=self.config.export_timeout_millis,
+                )
+            except Exception as exc:
+                if flush_error is None:
+                    flush_error = exc
         if flush_error is not None:
             raise RuntimeError("OpenTelemetry metrics exporter cleanup failed.") from None
         if not flushed:
