@@ -5,10 +5,10 @@ and the provider-neutral `orbit-metrics` API remain independent of exporter and 
 
 ## Local setup and checks
 
-From a workspace checkout containing `orbit-core`, `orbit-metrics`, and this repository:
+Install the Orbit Core and capability packages from the package sources configured for development.
+Then run the checks below:
 
 ```bash
-python -m pip install -e ../orbit-core -e ../orbit-metrics
 python -m pip install -e '.[dev]' build
 pytest
 ruff check src tests
