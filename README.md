@@ -4,16 +4,14 @@
 Metrics SDK data model and exports them through an injected OTel `MetricExporter`. It is optional;
 Core does not install global providers or select a vendor endpoint.
 
-**Status:** unpublished v0.1.0-alpha review candidate. Local tests use in-memory data and a fake
-exporter. Collector connectivity and hosted CI are separate release gates.
+**Status:** pre-stable. Deterministic tests use in-memory metric data and a fake exporter.
+Collector connectivity requires provider-side verification.
 The package supports Python 3.11 through 3.14; review the [changelog](CHANGELOG.md) when upgrading.
 
 ## Install
 
-```bash
-# Run from the Orbit workspace root after checking out these sibling repositories.
-python -m pip install -e ./orbit-core -e ./orbit-metrics -e './orbit-metrics-opentelemetry[otlp-http]'
-```
+Install this adapter and its Orbit Core and Orbit Metrics dependencies from the package sources
+configured for your application. Add the `otlp-http` extra for HTTP export.
 
 Choose `[otlp-grpc]` for the gRPC exporter. Construct an exporter with its SDK options, then pass it
 to `OpenTelemetryMetricsPlugin` with `OpenTelemetryMetricsConfig(service_name=...)`. The plugin

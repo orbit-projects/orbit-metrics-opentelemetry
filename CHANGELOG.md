@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Documentation
+
+- Replace workspace checkout commands and current publication-status text in public guides.
+
 ## 0.1.0a1
 
 - Add conversion and optional export of Core metric snapshots to the OpenTelemetry Metrics SDK
