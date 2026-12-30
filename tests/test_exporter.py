@@ -150,6 +150,12 @@ async def test_cancelled_export_waits_for_worker_before_next_export() -> None:
     assert len(exporter.items) == 2
 
 
+@pytest.mark.parametrize("service_name", ["api\n", "bad\x85name", "bad\ud800name"])
+def test_conversion_rejects_nonprintable_service_names(service_name: str) -> None:
+    with pytest.raises(ValueError, match="printable"):
+        snapshots_to_metrics_data((), service_name=service_name, start_time_unix_nano=1)
+
+
 def test_conversion_rejects_non_monotonic_time_and_invalid_histogram() -> None:
     with pytest.raises(ValueError):
         snapshots_to_metrics_data((), service_name="api", start_time_unix_nano=10, time_unix_nano=9)
@@ -157,8 +163,6 @@ def test_conversion_rejects_non_monotonic_time_and_invalid_histogram() -> None:
         snapshots_to_metrics_data(
             (), service_name="api", start_time_unix_nano=1, max_snapshots=True
         )
-    with pytest.raises(ValueError, match="printable"):
-        snapshots_to_metrics_data((), service_name="api\n", start_time_unix_nano=1)
     duplicate = MetricSnapshot("requests", "counter", {"method": "GET"}, 1)
     with pytest.raises(ValueError, match="duplicate"):
         snapshots_to_metrics_data(

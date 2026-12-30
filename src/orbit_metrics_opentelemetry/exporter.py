@@ -70,9 +70,12 @@ def snapshots_to_metrics_data(
         or not 1 <= max_snapshots <= _MAX_SNAPSHOTS
     ):
         raise ValueError(f"max_snapshots must be from 1 through {_MAX_SNAPSHOTS}.")
-    if not isinstance(service_name, str) or not service_name.strip() or len(service_name) > 255:
-        raise ValueError("service_name must be bounded, non-empty text.")
-    if any(ord(character) < 32 or ord(character) == 127 for character in service_name):
+    if (
+        not isinstance(service_name, str)
+        or not service_name.strip()
+        or len(service_name) > 255
+        or not service_name.isprintable()
+    ):
         raise ValueError("service_name must contain printable text only.")
     if (
         isinstance(start_time_unix_nano, bool)
